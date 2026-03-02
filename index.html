@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Fraction × Fraction Pizza</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #FFF8F0; font-family: 'Segoe UI', sans-serif; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState, useEffect, useRef } = React;
+
+const C = {
+  bg:"#FFF8F0", primary:"#FF6B35", secondary:"#E040FB", result:"#EF476F",
+  accent:"#06D6A0", crust:"#C9873A", cheese:"#FFE57A", topping:"#C0392B",
+  text:"#2D2D2D", muted:"#888",
+};
+
+function gcd(a,b){return b===0?a:gcd(b,a%b);}
+function simplify(n,d){const g=gcd(n,d);return[n/g,d/g];}
+
+function Frac({n,d,color=C.primary,size=22}){
+  return(
+    <span style={{display:"inline-flex",flexDirection:"column",alignItems:"center",verticalAlign:"middle",margin:"0 3px"}}>
+      <span style={{fontSize:size,fontWeight:700,color,lineHeight:1.1}}>{n}</span>
+      <span style={{display:"block",width:size*1.4,height:2.5,background:color,borderRadius:2}}/>
+      <span style={{fontSize:size,fontWeight:700,color,lineHeight:1.1}}>{d}</span>
+    </span>
+  );
+}
+
+function Stepper({value,min,max,onChange,color}){
+  const btn=(label,onClick)=>(
+    <button onClick={onClick} style={{width:30,height:30,borderRadius:"50%",border:`2px solid ${color}`,background:"#fff",color,fontSize:18,fontWeight:700,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center"}}>{label}</button>
+  );
+  return(
+    <div style={{display:"flex",alignItems:"center",gap:8}}>
+      {btn("−",()=>onChange(Math.max(min,value-1)))}
+      <span style={{fontSize:20,fontWeight:700,color,minWidth:18,textAlign:"center"}}>{value}</span>
+      {btn("+",()=>onChange(Math.min(max,value+1)))}
+    </div>
+  );
+}
+
+const STEPS=["whole","cut1","shade1","cut2","shade2"];
+const SZ=260,CX=SZ/2,CY=SZ/2,R=108,TAU=Math.PI*2,ST=-Math.PI/2;
+const TOPS=[[.28,.28],[.62,.22],[.5,.54],[.3,.64],[.7,.58],[.44,.34],[.66,.44],[.34,.5],[.55,.7],[.2,.5]];
+
+function drawBase(ctx){
+  ctx.beginPath();ctx.arc(CX,CY,R,0,TAU);ctx.fillStyle=C.crust;ctx.fill();
+  ctx.beginPath();ctx.arc(CX,CY,R-10,0,TAU);ctx.fillStyle=C.cheese;ctx.fill();
+  TOPS.forEach(([tx,ty])=>{
+    const px=CX+(tx-.5)*(R-18)*2,py=CY+(ty-.5)*(R-18)*2;
+    if(Math.hypot(px-CX,py-CY)<R-12){ctx.beginPath();ctx.arc(px,py,6,0,TAU);ctx.fillStyle=C.topping;ctx.fill();}
+  });
+}
+function drawLines(ctx,den,alpha=1){
+  for(let i=0;i<den;i++){
+    const a=ST+(i/den)*TAU;
+    ctx.beginPath();ctx.moveTo(CX,CY);ctx.lineTo(CX+Math.cos(a)*(R-10),CY+Math.sin(a)*(R-10));
+    ctx.strokeStyle=`rgba(0,0,0,${.35*alpha})`;ctx.lineWidth=2;ctx.stroke();
+  }
+}
+function drawShade(ctx,den,num,color,alpha){
+  const sa=TAU/den;
+  for(let i=0;i<num;i++){
+    const a1=ST+i*sa,a2=a1+sa;
+    ctx.beginPath();ctx.moveTo(CX,CY);ctx.arc(CX,CY,R-10,a1,a2);ctx.closePath();
+    ctx.fillStyle=color.replace(")",`,${alpha})`).replace("rgb","rgba");ctx.fill();
+  }
+}
+function drawSubLines(ctx,f1n,f1d,f2d,alpha){
+  const s1=TAU/f1d,s2=s1/f2d;
+  for(let i=0;i<f1n;i++){
+    const base=ST+i*s1;
+    for(let j=0;j<=f2d;j++){
+      const a=base+j*s2;
+      ctx.beginPath();ctx.moveTo(CX,CY);ctx.lineTo(CX+Math.cos(a)*(R-10),CY+Math.sin(a)*(R-10));
+      ctx.strokeStyle=`rgba(120,0,120,${.4*alpha})`;ctx.lineWidth=1.5;ctx.stroke();
+    }
+  }
+}
+function drawFinal(ctx,f1n,f1d,f2n,f2d,alpha){
+  const tot=f1d*f2d,sha=f1n*f2n,sa=TAU/tot;
+  for(let i=0;i<tot;i++){
+    const a=ST+i*sa;
+    ctx.beginPath();ctx.moveTo(CX,CY);ctx.lineTo(CX+Math.cos(a)*(R-10),CY+Math.sin(a)*(R-10));
+    ctx.strokeStyle=`rgba(0,0,0,${.3*alpha})`;ctx.lineWidth=1.5;ctx.stroke();
+  }
+  for(let i=0;i<sha;i++){
+    const a1=ST+i*sa,a2=a1+sa;
+    ctx.beginPath();ctx.moveTo(CX,CY);ctx.arc(CX,CY,R-10,a1,a2);ctx.closePath();
+    ctx.fillStyle=`rgba(239,71,111,${.85*alpha})`;ctx.fill();
+  }
+}
+
+function App(){
+  const [f1n,setF1n]=useState(1);
+  const [f1d,setF1d]=useState(2);
+  const [f2n,setF2n]=useState(1);
+  const [f2d,setF2d]=useState(3);
+  const [stepIdx,setStepIdx]=useState(0);
+  const [animT,setAnimT]=useState(1);
+  const canvasRef=useRef(null);
+  const animRef=useRef(null);
+
+  const resN=f1n*f2n,resD=f1d*f2d;
+  const [sN,sD]=simplify(resN,resD);
+
+  useEffect(()=>{
+    setAnimT(0);
+    if(animRef.current)cancelAnimationFrame(animRef.current);
+    const dur=700,start=performance.now();
+    const tick=now=>{
+      const t=Math.min((now-start)/dur,1);
+      const e=t<.5?2*t*t:-1+(4-2*t)*t;
+      setAnimT(e);
+      if(t<1)animRef.current=requestAnimationFrame(tick);
+    };
+    animRef.current=requestAnimationFrame(tick);
+    return()=>cancelAnimationFrame(animRef.current);
+  },[stepIdx,f1n,f1d,f2n,f2d]);
+
+  useEffect(()=>{
+    const canvas=canvasRef.current;if(!canvas)return;
+    const ctx=canvas.getContext("2d");
+    ctx.clearRect(0,0,SZ,SZ);
+    const step=STEPS[stepIdx],t=animT;
+    drawBase(ctx);
+    if(step==="cut1")drawLines(ctx,f1d,t);
+    if(step==="shade1"){drawLines(ctx,f1d,1);drawShade(ctx,f1d,f1n,"rgb(255,107,53)",.45*t);}
+    if(step==="cut2"){drawLines(ctx,f1d,1);drawShade(ctx,f1d,f1n,"rgb(255,107,53)",.45);drawSubLines(ctx,f1n,f1d,f2d,t);}
+    if(step==="shade2"){drawBase(ctx);drawFinal(ctx,f1n,f1d,f2n,f2d,t);}
+  },[stepIdx,animT,f1n,f1d,f2n,f2d]);
+
+  useEffect(()=>setStepIdx(0),[f1n,f1d,f2n,f2d]);
+
+  const step=STEPS[stepIdx];
+  const atEnd=stepIdx===STEPS.length-1;
+
+  return(
+    <div style={{minHeight:"100vh",background:C.bg,padding:"20px 16px"}}>
+      <div style={{maxWidth:520,margin:"0 auto"}}>
+
+        <div style={{textAlign:"center",marginBottom:16}}>
+          <h1 style={{fontSize:22,fontWeight:800,color:C.primary,marginBottom:4}}>🍕 Fraction × Fraction</h1>
+          <p style={{color:C.muted,fontSize:13}}>Adjust the fractions, then press Play to see how it works!</p>
+        </div>
+
+        {/* Equation row */}
+        <div style={{background:"#fff",borderRadius:16,padding:"14px 20px",boxShadow:"0 2px 12px rgba(0,0,0,.07)",marginBottom:14,display:"flex",alignItems:"center",justifyContent:"center",gap:8,flexWrap:"wrap"}}>
+          <div style={{display:"flex",flexDirection:"column",alignItems:"center",gap:6}}>
+            <Stepper value={f1n} min={1} max={f1d} onChange={setF1n} color={C.primary}/>
+            <Frac n={f1n} d={f1d} color={C.primary} size={26}/>
+            <Stepper value={f1d} min={Math.max(2,f1n)} max={8} onChange={v=>{setF1d(v);if(f1n>v)setF1n(v);}} color={C.primary}/>
+          </div>
+          <span style={{fontSize:30,fontWeight:700,color:C.text}}>×</span>
+          <div style={{display:"flex",flexDirection:"column",alignItems:"center",gap:6}}>
+            <Stepper value={f2n} min={1} max={f2d} onChange={setF2n} color={C.secondary}/>
+            <Frac n={f2n} d={f2d} color={C.secondary} size={26}/>
+            <Stepper value={f2d} min={Math.max(2,f2n)} max={8} onChange={v=>{setF2d(v);if(f2n>v)setF2n(v);}} color={C.secondary}/>
+          </div>
+          <span style={{fontSize:30,fontWeight:700,color:C.text}}>=</span>
+          <div style={{display:"flex",flexDirection:"column",alignItems:"center",gap:4}}>
+            <Frac n={resN} d={resD} color={C.result} size={26}/>
+            {(sN!==resN||sD!==resD)&&(
+              <div style={{display:"flex",flexDirection:"column",alignItems:"center"}}>
+                <span style={{fontSize:11,color:C.muted}}>= simplified</span>
+                <Frac n={sN} d={sD} color={C.accent} size={20}/>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Pizza */}
+        <div style={{background:"#fff",borderRadius:20,padding:"16px 16px 12px",boxShadow:"0 2px 16px rgba(0,0,0,.08)",marginBottom:14}}>
+          <div style={{display:"flex",justifyContent:"center",marginBottom:12}}>
+            <canvas ref={canvasRef} width={SZ} height={SZ}/>
+          </div>
+
+          {/* Step label */}
+          <div style={{background:"#FFF0F5",border:`2px solid ${C.result}`,borderRadius:12,padding:"10px 16px",textAlign:"center",minHeight:44,display:"flex",alignItems:"center",justifyContent:"center",marginBottom:12}}>
+            <p style={{margin:0,fontSize:14,color:C.text,fontWeight:600,lineHeight:1.5}}>
+              {stepIdx===0&&"Here is the whole pizza."}
+              {stepIdx===1&&<span>Cut the pizza into <strong>{f1d}</strong> equal slices — that's what the bottom number means!</span>}
+              {stepIdx===2&&<span>Shade <strong>{f1n}</strong> out of <strong>{f1d}</strong> slices — that's <Frac n={f1n} d={f1d} color={C.primary} size={14}/> of the pizza.</span>}
+              {stepIdx===3&&<span>Now split each shaded slice into <strong>{f2d}</strong> smaller parts — the bottom number of the second fraction.</span>}
+              {stepIdx===4&&<span>Keep <strong>{f2n}</strong> of those smaller parts from each shaded slice. That gives us <Frac n={resN} d={resD} color={C.result} size={14}/>{sN!==resN?<span> = <Frac n={sN} d={sD} color={C.accent} size={14}/></span>:""} of the whole pizza! 🎉</span>}
+            </p>
+          </div>
+
+          {/* Nav */}
+          <div style={{display:"flex",alignItems:"center",justifyContent:"center",gap:12}}>
+            <button onClick={()=>setStepIdx(0)} style={{padding:"8px 16px",borderRadius:10,border:`2px solid ${C.muted}`,background:"#fff",color:C.muted,fontWeight:700,fontSize:13,cursor:"pointer"}}>↩ Reset</button>
+            <div style={{display:"flex",gap:6}}>
+              {STEPS.map((_,i)=>(
+                <div key={i} onClick={()=>setStepIdx(i)} style={{width:10,height:10,borderRadius:"50%",background:i<=stepIdx?C.result:"#ddd",cursor:"pointer",transition:"background .3s"}}/>
+              ))}
+            </div>
+            <button onClick={()=>setStepIdx(i=>Math.min(i+1,STEPS.length-1))} disabled={atEnd}
+              style={{padding:"8px 20px",borderRadius:10,border:"none",background:atEnd?"#ddd":C.primary,color:"#fff",fontWeight:700,fontSize:13,cursor:atEnd?"default":"pointer"}}>
+              {stepIdx===0?"▶ Play":atEnd?"Done ✓":"Next →"}
+            </button>
+          </div>
+        </div>
+
+        {/* Legend */}
+        <div style={{background:"#fff",borderRadius:14,padding:"12px 16px",boxShadow:"0 2px 10px rgba(0,0,0,.06)",display:"flex",gap:16,flexWrap:"wrap",justifyContent:"center"}}>
+          <div style={{display:"flex",alignItems:"center",gap:8}}>
+            <div style={{width:18,height:18,borderRadius:4,background:"rgba(255,107,53,.45)",border:"1.5px solid #FF6B35"}}/>
+            <span style={{fontSize:13,color:C.text}}>First fraction</span>
+          </div>
+          <div style={{display:"flex",alignItems:"center",gap:8}}>
+            <div style={{width:18,height:18,borderRadius:4,background:"rgba(239,71,111,.85)",border:"1.5px solid #EF476F"}}/>
+            <span style={{fontSize:13,color:C.text}}>Answer</span>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+</script>
+</body>
+</html>
